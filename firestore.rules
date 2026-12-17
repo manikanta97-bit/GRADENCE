@@ -1,0 +1,70 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function owner(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+    function text(value, limit) {
+      return value is string && value.size() <= limit;
+    }
+    match /users/{uid} {
+      function valid(d) {
+        return d.keys().hasOnly(['uid','email','displayName','photoURL','college','department',
+          'academicYear','semester','careerGoal','cgpa','technicalSkills','softSkills','interests',
+          'professionalGoals','detailsJson','workspaceJson','revision','onboardingCompleted',
+          'createdAt','lastLogin','updatedAt'])
+          && d.uid == uid && text(d.displayName,2000) && text(d.email,320)
+          && text(d.photoURL,4096) && text(d.college,2000) && text(d.department,2000)
+          && text(d.academicYear,2000) && text(d.semester,2000) && text(d.cgpa,20)
+          && text(d.careerGoal,150) && text(d.technicalSkills,2000) && text(d.softSkills,2000)
+          && text(d.interests,2000) && text(d.professionalGoals,2000)
+          && text(d.detailsJson,60000) && text(d.workspaceJson,800000)
+          && d.createdAt is timestamp && d.lastLogin is timestamp
+          && d.revision is int && d.revision >= 0 && d.onboardingCompleted is bool
+          && (!d.onboardingCompleted || (d.displayName.size()>0 && d.college.size()>0
+            && d.department.size()>0 && d.academicYear.size()>0 && d.semester.size()>0
+            && d.careerGoal.size()>0));
+      }
+      allow get: if owner(uid);
+      allow create: if owner(uid) && valid(request.resource.data)
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.lastLogin == request.time
+        && !request.resource.data.keys().hasAny(['updatedAt'])
+        && request.resource.data.revision == 0
+        && !request.resource.data.onboardingCompleted;
+      allow update: if owner(uid) && valid(request.resource.data)
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['uid','createdAt','email','photoURL'])
+        && ((request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastLogin'])
+             && request.resource.data.lastLogin == request.time)
+          || (request.resource.data.lastLogin == resource.data.lastLogin
+             && request.resource.data.updatedAt == request.time
+             && request.resource.data.revision == resource.data.revision + 1
+             && request.resource.data.onboardingCompleted));
+      allow list, delete: if false;
+    }
+    // Only explicit portfolio publication creates a public projection.
+    match /portfolios/{uid} {
+      allow get: if true;
+      allow list: if false;
+      allow delete: if owner(uid);
+      allow create, update: if owner(uid)
+        && request.resource.data.keys().hasOnly(['theme','color','content'])
+        && request.resource.data.theme in ['Minimal','Creative','Futuristic']
+        && request.resource.data.color.matches('^#[0-9a-fA-F]{6}$')
+        && request.resource.data.content is map
+        && request.resource.data.content.keys().hasOnly(['Name','About','College','Department',
+           'Experience','Contact','Social','Skills','Projects','Achievements'])
+        && text(request.resource.data.content.get('Name',''),2000)
+        && text(request.resource.data.content.get('About',''),2000)
+        && text(request.resource.data.content.get('College',''),2000)
+        && text(request.resource.data.content.get('Department',''),2000)
+        && text(request.resource.data.content.get('Experience',''),2000)
+        && text(request.resource.data.content.get('Contact',''),2000)
+        && text(request.resource.data.content.get('Social',''),2000)
+        && text(request.resource.data.content.get('Skills',''),50000)
+        && text(request.resource.data.content.get('Projects',''),200000)
+        && text(request.resource.data.content.get('Achievements',''),50000);
+    }
+  }
+}
